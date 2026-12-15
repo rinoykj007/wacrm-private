@@ -1,4 +1,5 @@
 <!-- BEGIN:nextjs-agent-rules -->
+
 # This is NOT the Next.js you know
 
 This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` before writing any code. Heed deprecation notices.
@@ -14,7 +15,7 @@ If `npm install` fails with `ENOTEMPTY` errors during cleanup, `node_modules` is
 
 Symptom: sign-in returns **"Invalid login credentials"** (400 on `/auth/v1/token?grant_type=password`).
 
-Supabase deliberately returns this generic message for both wrong password *and* unconfirmed email, to avoid leaking which case applies. To tell them apart, check the user in the Supabase dashboard (Authentication → Users) or via SQL:
+Supabase deliberately returns this generic message for both wrong password _and_ unconfirmed email, to avoid leaking which case applies. To tell them apart, check the user in the Supabase dashboard (Authentication → Users) or via SQL:
 
 ```sql
 select email, email_confirmed_at, confirmed_at, banned_until
