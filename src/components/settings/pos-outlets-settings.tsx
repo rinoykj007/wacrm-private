@@ -11,7 +11,15 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { Copy, Loader2, Pencil, Plus, ShoppingBag, Trash2 } from 'lucide-react';
+import {
+  Copy,
+  Loader2,
+  Pencil,
+  Plus,
+  RefreshCw,
+  ShoppingBag,
+  Trash2,
+} from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 import { Badge } from '@/components/ui/badge';
@@ -52,6 +60,37 @@ export function PosOutletsSettings() {
     null
   );
   const [removing, setRemoving] = useState<string | null>(null);
+  const [syncing, setSyncing] = useState(false);
+
+  async function handleSyncMenus() {
+    setSyncing(true);
+    try {
+      const res = await fetch('/api/pos/sync-menus', { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(data.error ?? t('syncFailed'));
+        return;
+      }
+      const results = (data.results ?? []) as {
+        name: string;
+        ok: boolean;
+        error?: string;
+      }[];
+      const ok = results.filter((r) => r.ok).length;
+      if (ok > 0) {
+        toast.success(t('syncDone', { ok, total: results.length }));
+      }
+      for (const r of results.filter((x) => !x.ok)) {
+        toast.error(
+          t('syncFailedShop', { name: r.name, error: r.error ?? '' })
+        );
+      }
+    } catch {
+      toast.error(t('networkError'));
+    } finally {
+      setSyncing(false);
+    }
+  }
 
   const load = useCallback(async () => {
     // Members below admin can't list outlets (admin-only route), so skip
@@ -133,10 +172,26 @@ export function PosOutletsSettings() {
         description={t('description')}
         action={
           <RequireRole min="admin">
-            <Button onClick={() => setDialog({ outlet: null })}>
-              <Plus className="size-4" />
-              {t('addOutlet')}
-            </Button>
+            <div className="flex gap-2">
+              {outlets.length > 0 && (
+                <Button
+                  variant="outline"
+                  onClick={handleSyncMenus}
+                  disabled={syncing}
+                >
+                  {syncing ? (
+                    <Loader2 className="size-4 animate-spin" />
+                  ) : (
+                    <RefreshCw className="size-4" />
+                  )}
+                  {syncing ? t('syncing') : t('syncMenus')}
+                </Button>
+              )}
+              <Button onClick={() => setDialog({ outlet: null })}>
+                <Plus className="size-4" />
+                {t('addOutlet')}
+              </Button>
+            </div>
           </RequireRole>
         }
       />
