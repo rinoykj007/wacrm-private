@@ -342,3 +342,31 @@ describe('generateReply — Anthropic', () => {
     expect(body.messages).toHaveLength(1);
   });
 });
+
+describe('parseGeneration — AI orders', () => {
+  const json =
+    '{"order_type":"collection","customer_name":"Sam","items":[{"name":"Veg Burger","quantity":1,"options":[]}]}';
+
+  it('pulls the order JSON out and keeps the text', () => {
+    const r = parseGeneration(`Lovely! [[ORDER]]${json}[[/ORDER]]`);
+    expect(r.text).toBe('Lovely!');
+    expect(r.order).toEqual(JSON.parse(json));
+    expect(r.handoff).toBe(false);
+  });
+
+  it('never leaks broken JSON to the customer', () => {
+    const r = parseGeneration('Done [[ORDER]]{"order_type": oops[[/ORDER]]');
+    expect(r.text).toBe('Done');
+    expect(r.order).toEqual({});
+  });
+
+  it('handles a block that was cut off before the closing marker', () => {
+    const r = parseGeneration('Done [[ORDER]]{"order_type":"coll');
+    expect(r.text).toBe('Done');
+    expect(r.order).toEqual({});
+  });
+
+  it('has no order field for a normal reply', () => {
+    expect(parseGeneration('Hi there')).not.toHaveProperty('order');
+  });
+});

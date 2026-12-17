@@ -270,3 +270,31 @@ export async function retrieveKnowledge(
 
   return Array.from(picked.values()).slice(0, k);
 }
+
+/**
+ * A small knowledge base (a menu, opening hours...) fits in the prompt, so
+ * give the model all of it instead of guessing which excerpts match the
+ * question. Returns null when it is empty or too big; the caller then
+ * falls back to `retrieveKnowledge`.
+ */
+export async function loadWholeKnowledge(
+  db: SupabaseClient,
+  accountId: string,
+  maxChars = 30000
+): Promise<string[] | null> {
+  try {
+    const { data, error } = await db
+      .from('ai_knowledge_chunks')
+      .select('content')
+      .eq('account_id', accountId)
+      .order('document_id', { ascending: true })
+      .order('chunk_index', { ascending: true })
+      .limit(200);
+    if (error || !Array.isArray(data) || data.length === 0) return null;
+    const chunks = (data as { content: string }[]).map((r) => r.content);
+    const total = chunks.reduce((n, c) => n + c.length, 0);
+    return total <= maxChars ? chunks : null;
+  } catch {
+    return null;
+  }
+}

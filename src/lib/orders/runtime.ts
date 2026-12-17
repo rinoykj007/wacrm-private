@@ -15,6 +15,7 @@ import {
 import { decrypt } from '@/lib/whatsapp/encryption';
 
 import { isStoredMenu, quoteFromMenu } from './crm-menu';
+import { parseAiOrder, resolveAiOrder, type AiOrderRequest } from './ai-order';
 
 import {
   ACTIVE_ORDER_STATUSES,
@@ -22,6 +23,7 @@ import {
   CANCEL_WORDS,
   handleOrderInbound,
   repromptOrder,
+  submitAiOrder,
   type BotDeps,
   type Inbound,
   type OrderState,
@@ -337,4 +339,93 @@ export async function dispatchInboundToOrders(
     );
     return { consumed: false };
   }
+}
+
+/**
+ * AI order-taking. The model collected the order in chat and emitted it
+ * as JSON. Check it against the live menu, price it with the POS and
+ * send the payment link. Returns text to show the customer when
+ * something has to be fixed first (unknown dish, missing option, ...).
+ */
+export async function placeAiOrder(
+  ids: Ids,
+  raw: unknown
+): Promise<{ ok: true } | { ok: false; message: string }> {
+  const parsed = parseAiOrder(raw);
+  if (!parsed.ok) return { ok: false, message: parsed.problem };
+  const request: AiOrderRequest = parsed.order;
+
+  const db = supabaseAdmin();
+  const contact = await loadContact(db, ids);
+
+  const probe = buildDeps(db, ids, 'pending', contact);
+  const outlets = await probe.outlets();
+  if (outlets.length === 0) {
+    return {
+      ok: false,
+      message:
+        'Online ordering is not set up yet. Let me put you through to the team.',
+    };
+  }
+  let outlet = outlets.length === 1 ? outlets[0] : null;
+  if (!outlet && request.shop) {
+    const w = request.shop.toLowerCase();
+    outlet = outlets.find((o) => o.name.toLowerCase().includes(w)) ?? null;
+  }
+  if (!outlet) {
+    return {
+      ok: false,
+      message: `Which shop is this order for? ${outlets.map((o) => o.name).join(' or ')}?`,
+    };
+  }
+
+  if (request.order_type === 'delivery' && !request.delivery_address) {
+    return {
+      ok: false,
+      message: 'What is the delivery address? Please include the Eircode.',
+    };
+  }
+  if (!request.customer_name && !contact.name) {
+    return { ok: false, message: 'What name should I put the order under?' };
+  }
+
+  const menu = await probe.pos(outlet.outlet_id).menu(request.order_type);
+  const resolved = resolveAiOrder(menu, request);
+  if (!resolved.ok) {
+    return { ok: false, message: resolved.problems.join('\n') };
+  }
+
+  // One open order per conversation: a new one replaces any unfinished one.
+  await db
+    .from('whatsapp_orders')
+    .update({ status: 'cancelled' })
+    .eq('account_id', ids.accountId)
+    .eq('conversation_id', ids.conversationId)
+    .in('status', [...ACTIVE_ORDER_STATUSES]);
+
+  const { data, error } = await db
+    .from('whatsapp_orders')
+    .insert({
+      account_id: ids.accountId,
+      conversation_id: ids.conversationId,
+      contact_id: ids.contactId,
+    })
+    .select(ORDER_COLUMNS)
+    .single();
+  if (error) throw new Error(`Could not start order: ${error.message}`);
+  const order = rowToState(data as unknown as Record<string, unknown>);
+
+  const result = await submitAiOrder(
+    buildDeps(db, ids, order.id, contact),
+    order,
+    {
+      outlet_id: outlet.outlet_id,
+      order_type: request.order_type,
+      customer_name: request.customer_name,
+      delivery_address: request.delivery_address,
+      notes: request.notes,
+      lines: resolved.lines,
+    }
+  );
+  return result.ok ? { ok: true } : { ok: false, message: '' };
 }

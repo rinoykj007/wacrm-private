@@ -62,6 +62,8 @@ export interface GenerateResult {
   handoff: boolean;
   /** Set when the model asked to start the food-order flow. */
   startOrder?: boolean;
+  /** The order JSON the model collected in chat (not yet validated). */
+  order?: unknown;
   /** Provider token usage for this call, or null when unavailable. */
   usage: AiUsage | null;
 }

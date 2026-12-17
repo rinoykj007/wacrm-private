@@ -7,6 +7,8 @@ import {
 } from './types';
 import {
   HANDOFF_SENTINEL,
+  ORDER_CLOSE,
+  ORDER_OPEN,
   START_ORDER_SENTINEL,
   aiRequestTimeoutMs,
 } from './defaults';
@@ -77,12 +79,41 @@ export function parseGeneration(
   usage: AiUsage | null = null
 ): GenerateResult {
   const handoff = raw.includes(HANDOFF_SENTINEL);
-  const startOrder = !handoff && raw.includes(START_ORDER_SENTINEL);
-  const text = raw
+
+  // Pull out `[[ORDER]]{json}[[/ORDER]]`. A broken or unclosed block is
+  // dropped from the text; `order` is then an empty object so the caller
+  // asks the customer again instead of sending raw JSON.
+  let order: unknown;
+  let body = raw;
+  const open = body.indexOf(ORDER_OPEN);
+  if (open !== -1) {
+    const close = body.indexOf(ORDER_CLOSE, open);
+    const inner = body.slice(
+      open + ORDER_OPEN.length,
+      close === -1 ? undefined : close
+    );
+    try {
+      order = JSON.parse(inner.trim());
+    } catch {
+      order = {};
+    }
+    body =
+      body.slice(0, open) +
+      (close === -1 ? '' : body.slice(close + ORDER_CLOSE.length));
+  }
+
+  const startOrder = !handoff && body.includes(START_ORDER_SENTINEL);
+  const text = body
     .split(HANDOFF_SENTINEL)
     .join('')
     .split(START_ORDER_SENTINEL)
     .join('')
     .trim();
-  return { text, handoff, ...(startOrder ? { startOrder } : {}), usage };
+  return {
+    text,
+    handoff,
+    ...(startOrder ? { startOrder } : {}),
+    ...(order !== undefined ? { order } : {}),
+    usage,
+  };
 }

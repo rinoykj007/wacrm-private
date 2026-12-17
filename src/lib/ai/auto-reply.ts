@@ -1,7 +1,7 @@
 import { supabaseAdmin } from './admin-client';
 import { loadAiConfig } from './config';
 import { buildConversationContext } from './context';
-import { retrieveKnowledge } from './knowledge';
+import { loadWholeKnowledge, retrieveKnowledge } from './knowledge';
 import { generateReply } from './generate';
 import { buildSystemPrompt } from './defaults';
 import { buildHandoffSummary } from './handoff';
@@ -10,7 +10,7 @@ import { latestUserMessage } from './query';
 import { engineSendText } from '@/lib/flows/meta-send';
 import { triggerMatches } from '@/lib/automations/engine';
 import type { Automation } from '@/types';
-import { startOrderForConversation } from '@/lib/orders/runtime';
+import { placeAiOrder, startOrderForConversation } from '@/lib/orders/runtime';
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 
 interface DispatchArgs {
@@ -108,20 +108,34 @@ export async function dispatchInboundToAiReply(
     }
 
     // Ground the reply in the account's knowledge base (best-effort).
-    const knowledge = await retrieveKnowledge(
-      db,
-      accountId,
-      config,
-      latestUserMessage(messages)
-    );
+    // A small knowledge base (a menu, hours...) goes in whole, so any
+    // question can be answered; a large one is searched.
+    const [whole, outletCount] = await Promise.all([
+      loadWholeKnowledge(db, accountId),
+      db
+        .from('pos_outlets')
+        .select('id', { count: 'exact', head: true })
+        .eq('account_id', accountId)
+        .eq('enabled', true),
+    ]);
+    const knowledge =
+      whole ??
+      (await retrieveKnowledge(
+        db,
+        accountId,
+        config,
+        latestUserMessage(messages)
+      ));
+    const orderTaking = (outletCount?.count ?? 0) > 0;
 
     const systemPrompt = buildSystemPrompt({
       userPrompt: config.systemPrompt,
       mode: 'auto_reply',
       knowledge,
+      orderTaking,
     });
 
-    const { text, handoff, startOrder, usage } = await generateReply({
+    const { text, handoff, startOrder, order, usage } = await generateReply({
       config,
       systemPrompt,
       messages,
@@ -141,7 +155,7 @@ export async function dispatchInboundToAiReply(
       usage,
     });
 
-    if (handoff || (!text && !startOrder)) {
+    if (handoff || (!text && !startOrder && order === undefined)) {
       // The model can't (or shouldn't) answer — stop auto-replying on
       // this thread and hand it to a human. We (a) pause the bot here
       // (sticky until re-enabled), (b) route the conversation to the
@@ -188,7 +202,8 @@ export async function dispatchInboundToAiReply(
     }
     if (claimed !== true) return; // lost the per-conversation cap race
 
-    if (text) {
+    // With an order, the summary and payment link that follow are the reply.
+    if (text && order === undefined) {
       await engineSendText({
         accountId,
         userId: configOwnerUserId,
@@ -197,6 +212,30 @@ export async function dispatchInboundToAiReply(
         text,
         aiGenerated: true,
       });
+    }
+
+    // The AI took the order in chat: check it against the menu and place
+    // it. If something is unclear, ask the customer in plain words.
+    if (order !== undefined) {
+      const placed = await placeAiOrder(
+        {
+          accountId,
+          userId: configOwnerUserId,
+          conversationId,
+          contactId,
+        },
+        order
+      );
+      if (!placed.ok && placed.message) {
+        await engineSendText({
+          accountId,
+          userId: configOwnerUserId,
+          conversationId,
+          contactId,
+          text: placed.message,
+          aiGenerated: true,
+        });
+      }
     }
 
     // The customer clearly asked to order: hand over to the ordering bot,

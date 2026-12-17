@@ -263,3 +263,37 @@ describe('retrieveKnowledge keyword fallback', () => {
     expect(calls).toContain('vada');
   });
 });
+
+describe('loadWholeKnowledge', () => {
+  function dbWith(rows: { content: string }[] | null, error = false) {
+    const q: Record<string, unknown> = {};
+    q.select = () => q;
+    q.eq = () => q;
+    q.order = () => q;
+    q.limit = () =>
+      Promise.resolve({ data: rows, error: error ? { message: 'x' } : null });
+    return { from: () => q } as unknown as SupabaseClient;
+  }
+
+  it('returns every chunk when the knowledge base is small', async () => {
+    const { loadWholeKnowledge } = await import('./knowledge');
+    const out = await loadWholeKnowledge(
+      dbWith([{ content: 'a' }, { content: 'b' }]),
+      'acct'
+    );
+    expect(out).toEqual(['a', 'b']);
+  });
+
+  it('returns null when empty, too big or failing', async () => {
+    const { loadWholeKnowledge } = await import('./knowledge');
+    expect(await loadWholeKnowledge(dbWith([]), 'acct')).toBeNull();
+    expect(
+      await loadWholeKnowledge(
+        dbWith([{ content: 'x'.repeat(50) }]),
+        'acct',
+        10
+      )
+    ).toBeNull();
+    expect(await loadWholeKnowledge(dbWith(null, true), 'acct')).toBeNull();
+  });
+});

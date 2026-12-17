@@ -10,6 +10,7 @@ import {
   handleOrderInbound,
   money,
   repromptOrder,
+  submitAiOrder,
   type BotDeps,
   type OrderState,
 } from './bot';
@@ -651,5 +652,57 @@ describe('WhatsApp limits and unexpected input', () => {
     const again = await repromptOrder(h.deps, o);
     expect(again.status).toBe('browsing');
     expect(last(h).kind).toBe('list');
+  });
+});
+
+describe('submitAiOrder', () => {
+  const details = {
+    outlet_id: 'out-1',
+    order_type: 'collection' as const,
+    customer_name: 'Sam',
+    delivery_address: null,
+    notes: 'No onions please',
+    lines: [
+      {
+        menu_item_id: 'item-plain',
+        name: 'Classic Burger',
+        quantity: 1,
+        price: 8.5,
+        choices: [],
+        options: [],
+      },
+    ],
+  };
+
+  it('prices the order, sends the total and the payment link, with no buttons', async () => {
+    const h = harness();
+    const r = await submitAiOrder(h.deps, blank(), details);
+    expect(r.ok).toBe(true);
+    expect(r.order.status).toBe('awaiting_payment');
+    expect(h.prompts).toEqual([]);
+    expect(h.texts[0]).toContain('1 x Classic Burger');
+    expect(h.texts[0]).toContain('Total');
+    expect(h.texts[1]).toContain('https://pay.example/abc');
+    expect(h.checkouts[0]).toMatchObject({
+      note: 'No onions please',
+      customer: { name: 'Sam' },
+      order_type: 'collection',
+    });
+  });
+
+  it('asks for another address when the POS rejects it', async () => {
+    const h = harness();
+    h.state.quote = async () => {
+      throw new PosApiError('We do not deliver there.', 422);
+    };
+    const r = await submitAiOrder(h.deps, blank(), {
+      ...details,
+      order_type: 'delivery',
+      delivery_address: 'Far away',
+    });
+    expect(r.ok).toBe(false);
+    expect(h.texts[0]).toContain('We do not deliver there.');
+    expect(h.texts[0]).toContain('different delivery address');
+    expect(h.checkouts).toEqual([]);
   });
 });

@@ -70,6 +70,8 @@ export interface OrderContext {
   /** Choice answers collected for the item being added. */
   answers?: { group_id: string; option_ids: string[]; names: string[] }[];
   awaiting?: 'name' | 'address';
+  /** Free-text note for the kitchen, e.g. "no onions". */
+  notes?: string;
   points_asked?: boolean;
   redeem_program_id?: string;
 }
@@ -744,6 +746,69 @@ async function startCheckout(
   return askDetail(deps, o);
 }
 
+/**
+ * AI order-taking: the customer already agreed the order in chat, so
+ * skip the browsing and the "Confirm & pay" button. Price it with the
+ * POS, tell the customer the total and send the payment link.
+ */
+export async function submitAiOrder(
+  deps: BotDeps,
+  order: OrderState,
+  details: {
+    outlet_id: string;
+    order_type: PosOrderType;
+    customer_name: string | null;
+    delivery_address: string | null;
+    notes: string | null;
+    lines: CartLine[];
+  }
+): Promise<{ order: OrderState; ok: boolean }> {
+  const o = await update(deps, order, {
+    status: 'awaiting_details',
+    outlet_id: details.outlet_id,
+    order_type: details.order_type,
+    customer_name: details.customer_name ?? deps.contact.name,
+    delivery_address:
+      details.order_type === 'delivery' ? details.delivery_address : null,
+    lines: details.lines,
+    step_context: details.notes ? { notes: details.notes } : {},
+  });
+
+  let quote: PosQuote;
+  try {
+    quote = await api(deps, o).quote({
+      order_type: o.order_type ?? 'collection',
+      lines: toPosLines(o.lines),
+      delivery_address: o.delivery_address,
+      redeem: null,
+    });
+  } catch (err) {
+    if (err instanceof PosApiError && err.status >= 400 && err.status < 500) {
+      await deps.sendText(
+        o.order_type === 'delivery'
+          ? `${err.message}\nCould you send a different delivery address, or would you prefer to collect?`
+          : err.message
+      );
+      await update(deps, o, { status: 'cancelled' });
+      return { order: o, ok: false };
+    }
+    throw err;
+  }
+
+  const priced = await update(deps, o, {
+    subtotal: quote.subtotal,
+    delivery_charge: quote.delivery_charge ?? 0,
+    redeemed_points: quote.redeemed_points ?? 0,
+    points_discount: quote.points_discount ?? 0,
+    total: quote.total,
+    currency: quote.currency || o.currency,
+    status: 'awaiting_confirmation',
+  });
+  await deps.sendText(summaryText(priced));
+  const paid = await createPayment(deps, priced);
+  return { order: paid, ok: true };
+}
+
 async function askDetail(
   deps: BotDeps,
   order: OrderState
@@ -1002,7 +1067,7 @@ async function createPayment(
         name: order.customer_name,
       },
       delivery_address: order.delivery_address,
-      note: null,
+      note: order.step_context.notes ?? null,
       redeem: order.step_context.redeem_program_id
         ? { program_id: order.step_context.redeem_program_id }
         : null,
