@@ -49,12 +49,14 @@ const PROVIDER_LABEL: Record<AiProvider, string> = {
   openai: 'OpenAI',
   anthropic: 'Anthropic (Claude)',
   openrouter: 'OpenRouter',
+  groq: 'Groq',
 };
 
 const KEY_PLACEHOLDER: Record<AiProvider, string> = {
   openai: 'sk-...',
   anthropic: 'sk-ant-...',
   openrouter: 'sk-or-...',
+  groq: 'gsk_...',
 };
 
 export function AiConfig() {
@@ -291,6 +293,7 @@ export function AiConfig() {
                     <SelectItem value="openrouter">
                       {PROVIDER_LABEL.openrouter}
                     </SelectItem>
+                    <SelectItem value="groq">{PROVIDER_LABEL.groq}</SelectItem>
                   </SelectContent>
                 </Select>
               </div>

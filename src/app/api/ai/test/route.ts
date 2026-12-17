@@ -37,10 +37,14 @@ export async function POST(request: Request) {
     if (
       provider !== 'openai' &&
       provider !== 'anthropic' &&
-      provider !== 'openrouter'
+      provider !== 'openrouter' &&
+      provider !== 'groq'
     ) {
       return NextResponse.json(
-        { error: 'provider must be "openai", "anthropic" or "openrouter"' },
+        {
+          error:
+            'provider must be "openai", "anthropic", "openrouter" or "groq"',
+        },
         { status: 400 }
       );
     }

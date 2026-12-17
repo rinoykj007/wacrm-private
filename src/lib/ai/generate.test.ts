@@ -166,6 +166,50 @@ describe('generateReply — OpenRouter', () => {
   });
 });
 
+describe('generateReply — Groq', () => {
+  it('calls the Groq chat completions endpoint and returns the reply', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      okResponse({
+        choices: [{ message: { content: 'Hi! Welcome to Bell Pepper.' } }],
+        usage: { prompt_tokens: 12, completion_tokens: 6, total_tokens: 18 },
+      })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const res = await generateReply({
+      config: config({
+        provider: 'groq',
+        model: 'llama-3.3-70b-versatile',
+        apiKey: 'gsk_test',
+      }),
+      systemPrompt: 'sys',
+      messages: [{ role: 'user', content: 'Hi' }],
+    });
+    expect(res.text).toBe('Hi! Welcome to Bell Pepper.');
+    const [url, opts] = fetchMock.mock.calls[0];
+    expect(url).toBe('https://api.groq.com/openai/v1/chat/completions');
+    expect(opts.headers.Authorization).toBe('Bearer gsk_test');
+    expect(JSON.parse(opts.body).model).toBe('llama-3.3-70b-versatile');
+  });
+
+  it('maps a 401 to an invalid_key AiError', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue(
+          errResponse(401, { error: { message: 'Invalid API Key' } })
+        )
+    );
+    await expect(
+      generateReply({
+        config: config({ provider: 'groq' }),
+        systemPrompt: 'sys',
+        messages: [{ role: 'user', content: 'Hi' }],
+      })
+    ).rejects.toMatchObject({ code: 'invalid_key', status: 401 });
+  });
+});
+
 describe('generateReply — OpenAI', () => {
   it('calls the chat completions endpoint and returns the reply', async () => {
     const fetchMock = vi.fn().mockResolvedValue(

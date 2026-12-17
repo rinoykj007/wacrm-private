@@ -13,6 +13,7 @@ import {
 import { generateOpenAi } from './providers/openai';
 import { generateAnthropic } from './providers/anthropic';
 import { generateOpenRouter } from './providers/openrouter';
+import { generateGroq } from './providers/groq';
 
 export interface GenerateArgs {
   config: AiConfig;
@@ -50,6 +51,9 @@ export async function generateReply(
       break;
     case 'openrouter':
       result = await generateOpenRouter(providerArgs);
+      break;
+    case 'groq':
+      result = await generateGroq(providerArgs);
       break;
     default:
       throw new AiError(`Unsupported AI provider: ${config.provider}`, {

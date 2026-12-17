@@ -88,9 +88,12 @@ export async function POST(request: Request) {
     if (
       provider !== 'openai' &&
       provider !== 'anthropic' &&
-      provider !== 'openrouter'
+      provider !== 'openrouter' &&
+      provider !== 'groq'
     ) {
-      return bad('provider must be "openai", "anthropic" or "openrouter"');
+      return bad(
+        'provider must be "openai", "anthropic", "openrouter" or "groq"'
+      );
     }
     const model = typeof body.model === 'string' ? body.model.trim() : '';
     if (!model) return bad('model is required');
