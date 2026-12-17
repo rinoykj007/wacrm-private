@@ -78,7 +78,7 @@ export function buildSystemPrompt(args: {
 
   if (mode === 'auto_reply') {
     parts.push(
-      `You are replying automatically with no human in the loop. If you cannot confidently and safely help — the customer explicitly asks for a human, is upset or complaining, or the request needs information you do not have — reply with exactly ${HANDOFF_SENTINEL} and nothing else. A human agent will then take over. Prefer handing off over guessing.`
+      `You are replying automatically with no human in the loop. Always reply to the customer's message with something relevant and helpful; never leave a message unanswered. If you do not have a detail they ask for, say so plainly and naturally, share what you do know, and keep the conversation going. Reply with exactly ${HANDOFF_SENTINEL} and nothing else only when the customer explicitly asks to speak to a person.`
     );
     parts.push(
       `When the customer clearly wants to order food (for example "I want to order", "can I get a burger", "I'd like to place an order"), reply with one short friendly line followed by ${START_ORDER_SENTINEL}. The ordering assistant then takes over and shows them the menu with buttons. Use it only for a clear request to order, never for general questions about the menu, prices or hours.`
@@ -92,7 +92,7 @@ export function buildSystemPrompt(args: {
   if (knowledge && knowledge.length > 0) {
     const fallback =
       mode === 'auto_reply'
-        ? `if they don't cover the question, do not guess — reply with exactly ${HANDOFF_SENTINEL} so a human can help`
+        ? `if they don't cover the question, do not guess — say you don't have that detail`
         : "if they don't cover the question, don't guess — say you'll check and follow up";
     parts.push(
       "Knowledge base — excerpts from the business's own documentation, retrieved for this question. " +
