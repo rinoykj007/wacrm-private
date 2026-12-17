@@ -70,6 +70,74 @@ describe('parseGeneration', () => {
   });
 });
 
+describe('generateReply — OpenRouter', () => {
+  it('calls the OpenRouter endpoint with the slug and returns the reply', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      okResponse({
+        choices: [{ message: { content: 'Of course!' } }],
+        usage: { prompt_tokens: 20, completion_tokens: 4, total_tokens: 24 },
+      })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const res = await generateReply({
+      config: config({
+        provider: 'openrouter',
+        model: 'anthropic/claude-haiku-4.5',
+        apiKey: 'sk-or-test',
+      }),
+      systemPrompt: 'sys',
+      messages: [{ role: 'user', content: 'Hi' }],
+    });
+
+    expect(res).toEqual({
+      text: 'Of course!',
+      handoff: false,
+      usage: { promptTokens: 20, completionTokens: 4, totalTokens: 24 },
+    });
+    const [url, opts] = fetchMock.mock.calls[0];
+    expect(url).toBe('https://openrouter.ai/api/v1/chat/completions');
+    expect(opts.headers.Authorization).toBe('Bearer sk-or-test');
+    expect(JSON.parse(opts.body).model).toBe('anthropic/claude-haiku-4.5');
+  });
+
+  it('maps a 401 to an invalid_key AiError', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue(
+          errResponse(401, { error: { message: 'No auth credentials found' } })
+        )
+    );
+    await expect(
+      generateReply({
+        config: config({ provider: 'openrouter' }),
+        systemPrompt: 'sys',
+        messages: [{ role: 'user', content: 'Hi' }],
+      })
+    ).rejects.toMatchObject({ code: 'invalid_key', status: 401 });
+  });
+
+  it('surfaces an upstream error returned with a 200 and no choices', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue(
+          okResponse({ error: { message: 'Provider returned error' } })
+        )
+    );
+    await expect(
+      generateReply({
+        config: config({ provider: 'openrouter' }),
+        systemPrompt: 'sys',
+        messages: [{ role: 'user', content: 'Hi' }],
+      })
+    ).rejects.toThrow('Provider returned error');
+  });
+});
+
 describe('generateReply — OpenAI', () => {
   it('calls the chat completions endpoint and returns the reply', async () => {
     const fetchMock = vi.fn().mockResolvedValue(
