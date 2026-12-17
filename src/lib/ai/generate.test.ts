@@ -39,6 +39,15 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('parseGeneration', () => {
+  it('flags the order sentinel and strips it from the text', () => {
+    expect(parseGeneration('Sure, one sec! [[START_ORDER]]')).toEqual({
+      text: 'Sure, one sec!',
+      handoff: false,
+      startOrder: true,
+      usage: null,
+    });
+  });
+
   it('returns text with no handoff', () => {
     expect(parseGeneration('Hello there')).toEqual({
       text: 'Hello there',

@@ -166,7 +166,7 @@ function cartText(order: OrderState): string {
     .join('\n');
 }
 
-const CANCEL_WORDS = new Set(['cancel', 'stop', 'quit', 'exit']);
+export const CANCEL_WORDS = new Set(['cancel', 'stop', 'quit', 'exit']);
 
 // ------------------------------------------------------------
 // Public entry points

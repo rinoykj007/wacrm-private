@@ -8,6 +8,7 @@ const h = vi.hoisted(() => ({
   retrieveKnowledge: vi.fn(),
   generateReply: vi.fn(),
   engineSendText: vi.fn(),
+  startOrder: vi.fn(),
   state: {
     conv: null as Record<string, unknown> | null,
     autoResponders: [] as Record<string, unknown>[],
@@ -24,6 +25,9 @@ vi.mock('./context', () => ({
 vi.mock('./knowledge', () => ({ retrieveKnowledge: h.retrieveKnowledge }));
 vi.mock('./generate', () => ({ generateReply: h.generateReply }));
 vi.mock('@/lib/flows/meta-send', () => ({ engineSendText: h.engineSendText }));
+vi.mock('@/lib/orders/runtime', () => ({
+  startOrderForConversation: h.startOrder,
+}));
 vi.mock('./admin-client', () => ({
   supabaseAdmin: () => ({
     from: (table: string) => {
@@ -99,6 +103,8 @@ beforeEach(() => {
   h.retrieveKnowledge.mockResolvedValue([]);
   h.generateReply.mockResolvedValue({ text: 'Hello!', handoff: false });
   h.engineSendText.mockResolvedValue({ whatsapp_message_id: 'm1' });
+  h.startOrder.mockReset();
+  h.startOrder.mockResolvedValue('started');
 });
 
 describe('dispatchInboundToAiReply — eligibility gates', () => {
@@ -113,6 +119,29 @@ describe('dispatchInboundToAiReply — eligibility gates', () => {
     expect(h.engineSendText).toHaveBeenCalledWith(
       expect.objectContaining({ conversationId: 'conv-1', text: 'Hello!' })
     );
+  });
+
+  it('sends the reply, then starts the order flow when the AI asks for it', async () => {
+    h.generateReply.mockResolvedValue({
+      text: 'Sure, let me get you the menu.',
+      handoff: false,
+      startOrder: true,
+    });
+    await dispatchInboundToAiReply(ARGS);
+    expect(h.engineSendText).toHaveBeenCalledWith(
+      expect.objectContaining({ text: 'Sure, let me get you the menu.' })
+    );
+    expect(h.startOrder).toHaveBeenCalledWith({
+      accountId: 'acct-1',
+      userId: 'user-1',
+      conversationId: 'conv-1',
+      contactId: 'contact-1',
+    });
+  });
+
+  it('does not start an order on an ordinary reply', async () => {
+    await dispatchInboundToAiReply(ARGS);
+    expect(h.startOrder).not.toHaveBeenCalled();
   });
 
   it('grounds the reply in retrieved knowledge', async () => {

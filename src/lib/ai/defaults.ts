@@ -23,6 +23,13 @@ export const AI_PROVIDER_DEFAULT_MODEL: Record<AiProvider, string> = {
  */
 export const HANDOFF_SENTINEL = '[[HANDOFF]]';
 
+/**
+ * Sentinel the model emits (auto-reply mode) when the customer clearly
+ * wants to place a food order: the reply text is sent, then the WhatsApp
+ * ordering flow starts for the conversation.
+ */
+export const START_ORDER_SENTINEL = '[[START_ORDER]]';
+
 /** Cap on generated reply length — keeps WhatsApp replies short and
  *  bounds token spend on the caller's own key. */
 export const MAX_OUTPUT_TOKENS = 1024;
@@ -72,6 +79,9 @@ export function buildSystemPrompt(args: {
   if (mode === 'auto_reply') {
     parts.push(
       `You are replying automatically with no human in the loop. If you cannot confidently and safely help — the customer explicitly asks for a human, is upset or complaining, or the request needs information you do not have — reply with exactly ${HANDOFF_SENTINEL} and nothing else. A human agent will then take over. Prefer handing off over guessing.`
+    );
+    parts.push(
+      `When the customer clearly wants to order food (for example "I want to order", "can I get a burger", "I'd like to place an order"), reply with one short friendly line followed by ${START_ORDER_SENTINEL}. The ordering assistant then takes over and shows them the menu with buttons. Use it only for a clear request to order, never for general questions about the menu, prices or hours.`
     );
   }
 

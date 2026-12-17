@@ -10,6 +10,7 @@ import { latestUserMessage } from './query';
 import { engineSendText } from '@/lib/flows/meta-send';
 import { triggerMatches } from '@/lib/automations/engine';
 import type { Automation } from '@/types';
+import { startOrderForConversation } from '@/lib/orders/runtime';
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 
 interface DispatchArgs {
@@ -120,7 +121,7 @@ export async function dispatchInboundToAiReply(
       knowledge,
     });
 
-    const { text, handoff, usage } = await generateReply({
+    const { text, handoff, startOrder, usage } = await generateReply({
       config,
       systemPrompt,
       messages,
@@ -140,7 +141,7 @@ export async function dispatchInboundToAiReply(
       usage,
     });
 
-    if (handoff || !text) {
+    if (handoff || (!text && !startOrder)) {
       // The model can't (or shouldn't) answer — stop auto-replying on
       // this thread and hand it to a human. We (a) pause the bot here
       // (sticky until re-enabled), (b) route the conversation to the
@@ -187,14 +188,27 @@ export async function dispatchInboundToAiReply(
     }
     if (claimed !== true) return; // lost the per-conversation cap race
 
-    await engineSendText({
-      accountId,
-      userId: configOwnerUserId,
-      conversationId,
-      contactId,
-      text,
-      aiGenerated: true,
-    });
+    if (text) {
+      await engineSendText({
+        accountId,
+        userId: configOwnerUserId,
+        conversationId,
+        contactId,
+        text,
+        aiGenerated: true,
+      });
+    }
+
+    // The customer clearly asked to order: hand over to the ordering bot,
+    // which sends the collection/delivery buttons and runs the flow.
+    if (startOrder) {
+      await startOrderForConversation({
+        accountId,
+        userId: configOwnerUserId,
+        conversationId,
+        contactId,
+      });
+    }
   } catch (err) {
     console.error('[ai auto-reply] dispatch failed:', err);
   }

@@ -19,6 +19,7 @@ import { isStoredMenu, quoteFromMenu } from './crm-menu';
 import {
   ACTIVE_ORDER_STATUSES,
   beginOrder,
+  CANCEL_WORDS,
   handleOrderInbound,
   repromptOrder,
   type BotDeps,
@@ -47,6 +48,9 @@ interface Ids {
   contactId: string;
   conversationId: string;
 }
+
+/** An unfinished order is closed after this long without activity. */
+const ORDER_IDLE_MS = 30 * 60 * 1000;
 
 function isActive(status: string): boolean {
   return (ACTIVE_ORDER_STATUSES as readonly string[]).includes(status);
@@ -286,6 +290,39 @@ export async function dispatchInboundToOrders(
   try {
     const order = await findOpenOrder(db, ids.accountId, ids.conversationId);
     if (!order || !isActive(order.status)) return { consumed: false };
+
+    // An order left half-finished must not swallow the conversation
+    // forever: after a while it is closed and the customer chats normally.
+    const { data: stamp } = await db
+      .from('whatsapp_orders')
+      .select('updated_at')
+      .eq('id', order.id)
+      .maybeSingle();
+    const idleMs = stamp?.updated_at
+      ? Date.now() - new Date(stamp.updated_at as string).getTime()
+      : 0;
+    if (idleMs > ORDER_IDLE_MS && order.status !== 'awaiting_payment') {
+      await db
+        .from('whatsapp_orders')
+        .update({ status: 'cancelled' })
+        .eq('id', order.id)
+        .eq('account_id', ids.accountId);
+      return { consumed: false };
+    }
+
+    // Typed free text while the order is waiting for a button tap is a
+    // normal chat message, not an order step: let the AI answer it. Only
+    // typed details (name/address), payment and "cancel" stay with the bot.
+    const text = ids.message.text.trim();
+    if (
+      !ids.message.replyId &&
+      !CANCEL_WORDS.has(text.toLowerCase()) &&
+      order.status !== 'awaiting_details' &&
+      order.status !== 'awaiting_payment'
+    ) {
+      return { consumed: false };
+    }
+
     const contact = await loadContact(db, ids);
     await handleOrderInbound(
       buildDeps(db, ids, order.id, contact),
