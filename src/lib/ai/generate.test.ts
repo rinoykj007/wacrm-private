@@ -136,6 +136,25 @@ describe('generateReply — OpenRouter', () => {
       })
     ).rejects.toThrow('Provider returned error');
   });
+
+  it('retries once when the router answers with nothing', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        okResponse({ choices: [{ message: { content: '' } }] })
+      )
+      .mockResolvedValueOnce(
+        okResponse({ choices: [{ message: { content: 'Hello there!' } }] })
+      );
+    vi.stubGlobal('fetch', fetchMock);
+    const out = await generateReply({
+      config: config({ provider: 'openrouter' }),
+      systemPrompt: 'sys',
+      messages: [{ role: 'user', content: 'Hi' }],
+    });
+    expect(out.text).toBe('Hello there!');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('generateReply — OpenAI', () => {

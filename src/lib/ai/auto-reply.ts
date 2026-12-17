@@ -8,6 +8,8 @@ import { buildHandoffSummary } from './handoff';
 import { logAiUsage } from './usage';
 import { latestUserMessage } from './query';
 import { engineSendText } from '@/lib/flows/meta-send';
+import { triggerMatches } from '@/lib/automations/engine';
+import type { Automation } from '@/types';
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 
 interface DispatchArgs {
@@ -18,6 +20,8 @@ interface DispatchArgs {
   /** The account's WhatsApp config owner, used for the outbound send's
    *  audit columns (mirrors how the flow runner passes it through). */
   configOwnerUserId: string;
+  /** The inbound text, to tell whether a keyword automation took it. */
+  messageText?: string;
 }
 
 /**
@@ -43,6 +47,7 @@ export async function dispatchInboundToAiReply(
   args: DispatchArgs
 ): Promise<void> {
   const { accountId, conversationId, contactId, configOwnerUserId } = args;
+  const messageText = args.messageText ?? '';
 
   try {
     const db = supabaseAdmin();
@@ -51,21 +56,24 @@ export async function dispatchInboundToAiReply(
     if (!config || !config.autoReplyEnabled) return;
 
     // Deterministic, user-configured responders win over the LLM — the
-    // caller already excludes messages a Flow consumed. Message-level
-    // automations (`new_message_received` / `keyword_match`) are
-    // dispatched independently for this same inbound and may send their
-    // own reply, so if the account has any active one we stand down to
-    // avoid double-texting the customer. (Relationship triggers like
-    // `first_inbound_message` don't count — they're not per-message
-    // auto-responders.)
+    // caller already excludes messages a Flow consumed. A
+    // `new_message_received` automation answers every message, so we stand
+    // down for it. A `keyword_match` automation (for example "order")
+    // answers only the messages it matches, so we stand down only when it
+    // matches this one; anything else still gets the AI. (Relationship
+    // triggers like `first_inbound_message` don't count.)
     const { data: autoResponders } = await db
       .from('automations')
-      .select('id')
+      .select('*')
       .eq('account_id', accountId)
       .eq('is_active', true)
-      .in('trigger_type', ['new_message_received', 'keyword_match'])
-      .limit(1);
-    if (autoResponders && autoResponders.length > 0) return;
+      .in('trigger_type', ['new_message_received', 'keyword_match']);
+    const handledByAutomation = (autoResponders ?? []).some(
+      (a) =>
+        a.trigger_type === 'new_message_received' ||
+        triggerMatches(a as Automation, { message_text: messageText })
+    );
+    if (handledByAutomation) return;
 
     const { data: conv, error: convErr } = await db
       .from('conversations')

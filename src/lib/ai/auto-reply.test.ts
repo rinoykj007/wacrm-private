@@ -10,7 +10,7 @@ const h = vi.hoisted(() => ({
   engineSendText: vi.fn(),
   state: {
     conv: null as Record<string, unknown> | null,
-    autoResponders: [] as { id: string }[],
+    autoResponders: [] as Record<string, unknown>[],
     claim: true as boolean,
     updatePayload: null as Record<string, unknown> | null,
     rpcCalls: [] as { name: string; args: unknown }[],
@@ -28,12 +28,11 @@ vi.mock('./admin-client', () => ({
   supabaseAdmin: () => ({
     from: (table: string) => {
       if (table === 'automations') {
-        // .select().eq().eq().in().limit() → active auto-responders
+        // .select().eq().eq().in() → active auto-responders
         const chain = {
           select: () => chain,
           eq: () => chain,
-          in: () => chain,
-          limit: () =>
+          in: () =>
             Promise.resolve({ data: h.state.autoResponders, error: null }),
         };
         return chain;
@@ -126,10 +125,35 @@ describe('dispatchInboundToAiReply — eligibility gates', () => {
   });
 
   it('stands down when an active message-level automation exists', async () => {
-    h.state.autoResponders = [{ id: 'auto-1' }];
+    h.state.autoResponders = [
+      { id: 'auto-1', trigger_type: 'new_message_received' },
+    ];
     await dispatchInboundToAiReply(ARGS);
     expect(h.generateReply).not.toHaveBeenCalled();
     expect(h.engineSendText).not.toHaveBeenCalled();
+  });
+
+  const orderKeyword = {
+    id: 'auto-2',
+    trigger_type: 'keyword_match',
+    trigger_config: {
+      keywords: ['order', 'menu'],
+      match_type: 'word',
+      case_sensitive: false,
+    },
+  };
+
+  it('stands down when a keyword automation matches the message', async () => {
+    h.state.autoResponders = [orderKeyword];
+    await dispatchInboundToAiReply({ ...ARGS, messageText: 'I want to order' });
+    expect(h.generateReply).not.toHaveBeenCalled();
+  });
+
+  it('still replies when a keyword automation does not match', async () => {
+    h.state.autoResponders = [orderKeyword];
+    await dispatchInboundToAiReply({ ...ARGS, messageText: 'hello' });
+    expect(h.generateReply).toHaveBeenCalledTimes(1);
+    expect(h.engineSendText).toHaveBeenCalledTimes(1);
   });
 
   it('does not send when the atomic slot claim loses the race', async () => {

@@ -31,6 +31,19 @@ interface OpenRouterResponse {
 export async function generateOpenRouter(
   args: ProviderArgs
 ): Promise<ProviderResult> {
+  try {
+    return await callOpenRouter(args);
+  } catch (err) {
+    // Routers such as "openrouter/free" sometimes land on a model that
+    // answers with nothing. A second call usually picks another one.
+    if (err instanceof AiError && err.code === 'empty_response') {
+      return callOpenRouter(args);
+    }
+    throw err;
+  }
+}
+
+async function callOpenRouter(args: ProviderArgs): Promise<ProviderResult> {
   const { apiKey, model, systemPrompt, messages, timeoutMs } = args;
 
   let res: Response;
