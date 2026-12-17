@@ -7,7 +7,7 @@ import {
 } from '@/lib/rate-limit';
 import { loadAiConfig } from '@/lib/ai/config';
 import { buildConversationContext } from '@/lib/ai/context';
-import { retrieveKnowledge } from '@/lib/ai/knowledge';
+import { loadWholeKnowledge, retrieveKnowledge } from '@/lib/ai/knowledge';
 import { generateReply } from '@/lib/ai/generate';
 import { buildSystemPrompt } from '@/lib/ai/defaults';
 import { latestUserMessage } from '@/lib/ai/query';
@@ -104,12 +104,14 @@ export async function POST(request: Request) {
 
     // Ground the draft in the account's knowledge base (best-effort —
     // returns [] when there's no KB or retrieval fails).
-    const knowledge = await retrieveKnowledge(
-      supabase,
-      accountId,
-      config,
-      latestUserMessage(messages)
-    );
+    const knowledge =
+      (await loadWholeKnowledge(supabase, accountId)) ??
+      (await retrieveKnowledge(
+        supabase,
+        accountId,
+        config,
+        latestUserMessage(messages)
+      ));
 
     const systemPrompt = buildSystemPrompt({
       userPrompt: config.systemPrompt,

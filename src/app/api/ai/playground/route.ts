@@ -6,7 +6,7 @@ import {
   RATE_LIMITS,
 } from '@/lib/rate-limit';
 import { loadAiConfig } from '@/lib/ai/config';
-import { retrieveKnowledge } from '@/lib/ai/knowledge';
+import { loadWholeKnowledge, retrieveKnowledge } from '@/lib/ai/knowledge';
 import { generateReply } from '@/lib/ai/generate';
 import { buildSystemPrompt } from '@/lib/ai/defaults';
 import { latestUserMessage } from '@/lib/ai/query';
@@ -82,12 +82,14 @@ export async function POST(request: Request) {
       );
     }
 
-    const knowledge = await retrieveKnowledge(
-      supabase,
-      accountId,
-      config,
-      latestUserMessage(messages)
-    );
+    const knowledge =
+      (await loadWholeKnowledge(supabase, accountId)) ??
+      (await retrieveKnowledge(
+        supabase,
+        accountId,
+        config,
+        latestUserMessage(messages)
+      ));
     const systemPrompt = buildSystemPrompt({
       userPrompt: config.systemPrompt,
       mode: 'auto_reply',
