@@ -72,6 +72,85 @@ export async function ingestDocument(
   if (embedError) throw embedError;
 }
 
+const STOP_WORDS = new Set([
+  'a',
+  'an',
+  'and',
+  'any',
+  'are',
+  'be',
+  'can',
+  'could',
+  'do',
+  'does',
+  'for',
+  'from',
+  'get',
+  'got',
+  'have',
+  'has',
+  'he',
+  'her',
+  'here',
+  'hi',
+  'hello',
+  'how',
+  'i',
+  'if',
+  'in',
+  'is',
+  'it',
+  'its',
+  'me',
+  'much',
+  'my',
+  'of',
+  'on',
+  'or',
+  'our',
+  'please',
+  'she',
+  'so',
+  'some',
+  'tell',
+  'that',
+  'the',
+  'their',
+  'them',
+  'there',
+  'they',
+  'this',
+  'to',
+  'us',
+  'want',
+  'was',
+  'we',
+  'what',
+  'when',
+  'where',
+  'which',
+  'who',
+  'will',
+  'with',
+  'would',
+  'you',
+  'your',
+]);
+
+/**
+ * Meaningful words from a customer message, for the keyword fallback.
+ * Letters and digits only, lower-case, no filler words.
+ */
+export function significantTerms(query: string, max = 6): string[] {
+  const seen = new Set<string>();
+  for (const raw of query.toLowerCase().split(/[^\p{L}\p{N}]+/u)) {
+    if (raw.length < 3 || STOP_WORDS.has(raw) || seen.has(raw)) continue;
+    seen.add(raw);
+    if (seen.size >= max) break;
+  }
+  return [...seen];
+}
+
 /**
  * Retrieve up to `k` knowledge excerpts relevant to `queryText`.
  *
@@ -147,6 +226,45 @@ export async function retrieveKnowledge(
       }
     } catch (err) {
       console.error('[ai knowledge] lexical retrieval failed:', err);
+    }
+  }
+
+  // The full-text query above needs EVERY word to appear in a chunk, so a
+  // natural question ("how much is the burger?") often matches nothing.
+  // Fall back to the meaningful words one by one and rank chunks by how
+  // many of them they contain.
+  if (picked.size < k) {
+    const terms = significantTerms(query);
+    if (terms.length > 0) {
+      try {
+        const results = await Promise.all(
+          terms.map((term) =>
+            db.rpc('match_ai_knowledge_fts', {
+              p_account_id: accountId,
+              p_query: term,
+              p_match_count: k * 2,
+            })
+          )
+        );
+        const score = new Map<string, { content: string; hits: number }>();
+        for (const { data, error } of results) {
+          if (error || !Array.isArray(data)) continue;
+          for (const row of data as MatchRow[]) {
+            const cur = score.get(row.id);
+            if (cur) cur.hits += 1;
+            else score.set(row.id, { content: row.content, hits: 1 });
+          }
+        }
+        const ranked = [...score.entries()].sort(
+          (a, b) => b[1].hits - a[1].hits
+        );
+        for (const [id, v] of ranked) {
+          if (picked.size >= k) break;
+          if (!picked.has(id)) picked.set(id, v.content);
+        }
+      } catch (err) {
+        console.error('[ai knowledge] keyword fallback failed:', err);
+      }
     }
   }
 

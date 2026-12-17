@@ -7,7 +7,11 @@ vi.mock('./embeddings', () => ({
   toVectorLiteral: (v: number[]) => `[${v.join(',')}]`,
 }));
 
-import { retrieveKnowledge, ingestDocument } from './knowledge';
+import {
+  retrieveKnowledge,
+  ingestDocument,
+  significantTerms,
+} from './knowledge';
 
 interface FakeState {
   semantic: { id: string; content: string }[];
@@ -204,5 +208,58 @@ describe('ingestDocument', () => {
     // Chunks were inserted (lexical search works) despite the embed failure…
     expect(state.inserted).toHaveLength(1);
     expect(state.inserted![0].embedding).toBeNull();
+  });
+});
+
+describe('significantTerms', () => {
+  it('drops filler words and keeps the meaningful ones', () => {
+    expect(significantTerms('How much is Medhu Vada?')).toEqual([
+      'medhu',
+      'vada',
+    ]);
+  });
+
+  it('dedupes, lower-cases and caps the count', () => {
+    expect(significantTerms('Burger BURGER fries')).toEqual([
+      'burger',
+      'fries',
+    ]);
+    expect(
+      significantTerms('alpha bravo charlie delta echo foxtrot golf hotel', 3)
+    ).toHaveLength(3);
+  });
+
+  it('returns nothing for a pure greeting', () => {
+    expect(significantTerms('hi there!')).toEqual([]);
+  });
+});
+
+describe('retrieveKnowledge keyword fallback', () => {
+  it('falls back to per-word search when the all-words query is empty', async () => {
+    const { db, state } = makeDb();
+    state.fts = [];
+    const calls: string[] = [];
+    const rpc = db as unknown as {
+      rpc: (n: string, a: { p_query: string }) => Promise<unknown>;
+    };
+    const original = rpc.rpc;
+    rpc.rpc = (name: string, args: { p_query: string }) => {
+      calls.push(args.p_query);
+      if (args.p_query === 'medhu' || args.p_query === 'vada')
+        return Promise.resolve({
+          data: [{ id: 'm1', content: 'MEDHU VADA' }],
+          error: null,
+        });
+      return original(name, args);
+    };
+    const out = await retrieveKnowledge(
+      db,
+      'acct',
+      { embeddingsApiKey: null },
+      'How much is Medhu Vada?'
+    );
+    expect(out).toEqual(['MEDHU VADA']);
+    expect(calls).toContain('medhu');
+    expect(calls).toContain('vada');
   });
 });
