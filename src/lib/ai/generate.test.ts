@@ -210,6 +210,67 @@ describe('generateReply — Groq', () => {
   });
 });
 
+describe('generateReply — Groq rate limit retry', () => {
+  // Real Response objects: the retry reads headers and clones the body.
+  const rateLimit = (wait: string) =>
+    new Response(
+      JSON.stringify({
+        error: {
+          message: `Rate limit reached for model x. Please try again in ${wait}.`,
+        },
+      }),
+      { status: 429 }
+    );
+  const good = () =>
+    new Response(
+      JSON.stringify({ choices: [{ message: { content: 'Back again!' } }] }),
+      { status: 200 }
+    );
+  const run = () =>
+    generateReply({
+      config: config({ provider: 'groq', apiKey: 'gsk_test' }),
+      systemPrompt: 'sys',
+      messages: [{ role: 'user', content: 'Hi' }],
+    });
+
+  afterEach(() => vi.useRealTimers());
+
+  it('waits a short rate limit out and retries once', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(rateLimit('2.5s'))
+      .mockResolvedValueOnce(good());
+    vi.stubGlobal('fetch', fetchMock);
+    const promise = run();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect((await promise).text).toBe('Back again!');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not wait for a long rate limit', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockImplementation(async () => rateLimit('32.2s'));
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(run()).rejects.toMatchObject({ code: 'rate_limited' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries only once', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn().mockImplementation(async () => rateLimit('1s'));
+    vi.stubGlobal('fetch', fetchMock);
+    const promise = run();
+    const settled = expect(promise).rejects.toMatchObject({
+      code: 'rate_limited',
+    });
+    await vi.advanceTimersByTimeAsync(5000);
+    await settled;
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('generateReply — OpenAI', () => {
   it('calls the chat completions endpoint and returns the reply', async () => {
     const fetchMock = vi.fn().mockResolvedValue(

@@ -23,6 +23,25 @@ interface GroqResponse {
   error?: { message?: string };
 }
 
+/** Longest we wait for a rate limit to clear before giving up. */
+const MAX_RETRY_WAIT_MS = 15_000;
+
+/**
+ * How long Groq asks us to wait after a 429, in ms: the Retry-After
+ * header, else "try again in 12.3s" from the message. Null if unknown.
+ */
+export async function groqRetryDelayMs(res: Response): Promise<number | null> {
+  const header = Number(res.headers.get('retry-after'));
+  if (Number.isFinite(header) && header > 0) return Math.ceil(header * 1000);
+  const body = await res
+    .clone()
+    .text()
+    .catch(() => '');
+  const m = /try again in (?:(\d+)m)?\s*(\d+(?:\.\d+)?)s/i.exec(body);
+  if (!m) return null;
+  return Math.ceil((Number(m[1] ?? 0) * 60 + Number(m[2])) * 1000);
+}
+
 /**
  * Call Groq's Chat Completions endpoint with the caller's own key.
  * Returns the raw assistant text + token usage (handoff parsing happens
@@ -33,9 +52,8 @@ export async function generateGroq(
 ): Promise<ProviderResult> {
   const { apiKey, model, systemPrompt, messages, timeoutMs } = args;
 
-  let res: Response;
-  try {
-    res = await fetch(GROQ_URL, {
+  const send = () =>
+    fetch(GROQ_URL, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${apiKey}`,
@@ -51,6 +69,19 @@ export async function generateGroq(
       }),
       signal: AbortSignal.timeout(timeoutMs),
     });
+
+  let res: Response;
+  try {
+    res = await send();
+    // The free tier limits tokens per minute. If the wait is short, wait
+    // it out once so the customer gets a reply instead of silence.
+    if (res.status === 429) {
+      const wait = await groqRetryDelayMs(res);
+      if (wait !== null && wait <= MAX_RETRY_WAIT_MS) {
+        await new Promise((resolve) => setTimeout(resolve, wait + 250));
+        res = await send();
+      }
+    }
   } catch (err) {
     throw toNetworkError(err);
   }
