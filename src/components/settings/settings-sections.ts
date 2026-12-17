@@ -6,6 +6,7 @@ import {
   Palette,
   PlugZap,
   Shield,
+  ShoppingBag,
   Tags,
   User,
   UsersRound,
@@ -33,6 +34,7 @@ export const SETTINGS_SECTIONS = [
   'deals',
   'members',
   'api',
+  'pos',
 ] as const;
 
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
@@ -109,6 +111,12 @@ export const SECTION_META: Record<SettingsSection, SectionMeta> = {
     group: 'workspace',
   },
   api: { id: 'api', label: 'API keys', icon: KeyRound, group: 'workspace' },
+  pos: {
+    id: 'pos',
+    label: 'Food ordering',
+    icon: ShoppingBag,
+    group: 'workspace',
+  },
 };
 
 export const RAIL_GROUPS: {

@@ -27,6 +27,7 @@ import {
   GitBranch,
   Webhook,
   CircleSlash,
+  ShoppingBag,
   Zap,
   Loader2,
   ArrowDown,
@@ -160,6 +161,11 @@ const STEP_META: Record<AutomationStepType, StepMeta> = {
     icon: CircleSlash,
     border: 'border-l-primary',
   },
+  start_order: {
+    label: 'start_order',
+    icon: ShoppingBag,
+    border: 'border-l-primary',
+  },
 };
 
 const ADDABLE_STEPS: AutomationStepType[] = [
@@ -176,6 +182,7 @@ const ADDABLE_STEPS: AutomationStepType[] = [
   'condition',
   'send_webhook',
   'close_conversation',
+  'start_order',
 ];
 
 const TRIGGER_OPTIONS: { value: AutomationTriggerType }[] = [
@@ -238,6 +245,7 @@ function blankConfig(type: AutomationStepType): Record<string, unknown> {
     case 'send_webhook':
       return { url: '', headers: {}, body_template: '' };
     case 'close_conversation':
+    case 'start_order':
       return {};
     default:
       return {};
@@ -1623,6 +1631,15 @@ function StepEditor({
           {t('config.closeConversationHint', {
             defaultValue:
               'Sets the conversation status to "closed". No configuration needed.',
+          })}
+        </p>
+      );
+    case 'start_order':
+      return (
+        <p className="text-muted-foreground text-xs">
+          {t('config.startOrderHint', {
+            defaultValue:
+              'Starts the WhatsApp food order: the customer picks collection or delivery, browses the menu, and pays by link. Needs a POS outlet linked in Settings. No configuration needed.',
           })}
         </p>
       );

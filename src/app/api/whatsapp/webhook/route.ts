@@ -9,6 +9,7 @@ import { reopenClosedConversation } from '@/lib/conversations/reopen';
 import { verifyMetaWebhookSignature } from '@/lib/whatsapp/webhook-signature';
 import { runAutomationsForTrigger } from '@/lib/automations/engine';
 import { dispatchInboundToFlows } from '@/lib/flows/engine';
+import { dispatchInboundToOrders } from '@/lib/orders/runtime';
 import { dispatchInboundToAiReply } from '@/lib/ai/auto-reply';
 import { dispatchWebhookEvent } from '@/lib/webhooks/deliver';
 import {
@@ -813,25 +814,42 @@ async function processMessage(
   // no active flows take the runner's early-exit "no_match" path
   // basically for free (one indexed SELECT for the active run).
   // ============================================================
-  const flowResult = await dispatchInboundToFlows({
+  // A customer in the middle of a food order (menu taps, address,
+  // payment) belongs to the ordering conversation. It takes priority and
+  // is treated as "consumed" below, so flows, keyword automations and the
+  // AI reply don't also answer the same message. With no open order this
+  // returns immediately after one indexed lookup.
+  const orderResult = await dispatchInboundToOrders({
     accountId,
     userId: configOwnerUserId,
     contactId: contactRecord.id,
     conversationId: conversation.id,
-    message: interactiveReplyId
-      ? {
-          kind: 'interactive_reply',
-          reply_id: interactiveReplyId,
-          reply_title: contentText ?? '',
-          meta_message_id: message.id,
-        }
-      : {
-          kind: 'text',
-          text: contentText ?? message.text?.body ?? '',
-          meta_message_id: message.id,
-        },
-    isFirstInboundMessage,
+    message: {
+      text: contentText ?? message.text?.body ?? '',
+      replyId: interactiveReplyId ?? null,
+    },
   });
+  const flowResult = orderResult.consumed
+    ? { consumed: true as const }
+    : await dispatchInboundToFlows({
+        accountId,
+        userId: configOwnerUserId,
+        contactId: contactRecord.id,
+        conversationId: conversation.id,
+        message: interactiveReplyId
+          ? {
+              kind: 'interactive_reply',
+              reply_id: interactiveReplyId,
+              reply_title: contentText ?? '',
+              meta_message_id: message.id,
+            }
+          : {
+              kind: 'text',
+              text: contentText ?? message.text?.body ?? '',
+              meta_message_id: message.id,
+            },
+        isFirstInboundMessage,
+      });
   const flowConsumed = flowResult.consumed;
 
   // Fire any automations that react to this webhook event. All dispatches

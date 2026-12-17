@@ -19,6 +19,7 @@ import type {
   AssignConversationStepConfig,
 } from '@/types';
 import { supabaseAdmin } from './admin-client';
+import { startOrderForConversation } from '@/lib/orders/runtime';
 import { addContactTagIfAbsent } from '@/lib/contacts/tag-write';
 import {
   MAX_TAG_CHAIN_DEPTH,
@@ -653,6 +654,18 @@ async function runStep(
         .eq('account_id', args.automation.account_id)
         .eq('contact_id', args.contactId);
       return 'conversation closed';
+    }
+
+    case 'start_order': {
+      if (!args.contactId) throw new Error('start_order needs a contact');
+      const conversationId = await resolveConversationId(args);
+      const outcome = await startOrderForConversation({
+        accountId: args.automation.account_id,
+        userId: args.automation.user_id,
+        contactId: args.contactId,
+        conversationId,
+      });
+      return outcome === 'started' ? 'order started' : 'order resumed';
     }
 
     default:

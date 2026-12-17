@@ -870,7 +870,8 @@
         "wait": "Wait",
         "condition": "Condition (If/Else)",
         "send_webhook": "Send Webhook",
-        "close_conversation": "Close Conversation"
+        "close_conversation": "Close Conversation",
+        "start_order": "Start Food Order"
       },
       "triggers": {
         "new_message_received": {
@@ -1010,7 +1011,8 @@
         "matchWord": "Whole word",
         "matchWordHint": "Matches the keyword only as a standalone word, so \"k\" no longer fires on \"thanks\". Best for short keywords in space-separated languages; use Contains for languages written without spaces.",
         "matchExact": "Exact",
-        "closeConversationHint": "Sets the conversation status to \"closed\". No configuration needed."
+        "closeConversationHint": "Sets the conversation status to \"closed\". No configuration needed.",
+        "startOrderHint": "Starts the WhatsApp food order: the customer picks collection or delivery, browses the menu, and pays by link. Needs a POS outlet linked in Settings. No configuration needed."
       }
     }
   },
@@ -1549,7 +1551,47 @@
       "fields": "Fields & tags",
       "deals": "Deals & currency",
       "members": "Team members",
-      "api": "API keys"
+      "api": "API keys",
+      "pos": "Food ordering"
+    },
+    "pos": {
+      "title": "Food ordering",
+      "description": "Link your BellPepper POS outlets so customers can order and pay on WhatsApp. Menus, prices and payment links come from the POS.",
+      "addOutlet": "Link outlet",
+      "loadFailed": "Could not load outlets",
+      "networkError": "Network error, please try again",
+      "empty": "No outlets linked yet",
+      "emptyHint": "Link an outlet to turn on ordering. You need its outlet ID, the POS API address and the shared secret from the POS.",
+      "adminOnly": "Only admins can link or change outlets.",
+      "enabled": "Active",
+      "disabled": "Paused",
+      "outletIdLabel": "Outlet ID",
+      "nameLabel": "Name",
+      "namePlaceholder": "Bell Pepper Dublin",
+      "apiUrlLabel": "POS API address",
+      "apiUrlHint": "The https address of the POS API, without a trailing path.",
+      "secretLabel": "Shared secret",
+      "secretHint": "Stored encrypted and never shown again. Copy it from the POS.",
+      "secretKeepHint": "Leave blank to keep the current secret.",
+      "enabledLabel": "Accept orders for this outlet",
+      "linkTitle": "Link an outlet",
+      "editTitle": "Edit outlet",
+      "linkDesc": "These details come from the BellPepper POS.",
+      "edit": "Edit",
+      "remove": "Remove",
+      "removeConfirm": "Remove {name}? Customers will no longer be able to order from it.",
+      "removed": "Outlet removed",
+      "saved": "Outlet saved",
+      "saving": "Saving…",
+      "save": "Save",
+      "cancel": "Cancel",
+      "required": "Outlet ID, name and an https address are required",
+      "secretRequired": "The shared secret is required for a new outlet",
+      "webhookTitle": "Address for POS events",
+      "webhookDesc": "Give this address to the POS so it can report payments and order status. It signs each request with the same secret.",
+      "copy": "Copy",
+      "copied": "Copied",
+      "copyFailed": "Could not copy"
     },
     "groups": {
       "account": "Account",

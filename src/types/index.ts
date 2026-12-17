@@ -483,7 +483,9 @@ export type AutomationStepType =
   | 'wait'
   | 'condition'
   | 'send_webhook'
-  | 'close_conversation';
+  | 'close_conversation'
+  /** Begins the WhatsApp food-ordering conversation (POS integration). */
+  | 'start_order';
 
 export type AutomationLogStatus = 'success' | 'partial' | 'failed';
 

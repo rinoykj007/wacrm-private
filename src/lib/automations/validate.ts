@@ -188,6 +188,7 @@ function validateOne(
       }
       break;
     case 'close_conversation':
+    case 'start_order':
       // No config required.
       break;
     default:
