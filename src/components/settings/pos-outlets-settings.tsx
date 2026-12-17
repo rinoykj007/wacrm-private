@@ -36,8 +36,10 @@ interface PosOutlet {
   id: string;
   outlet_id: string;
   name: string;
-  api_url: string;
+  api_url: string | null;
   enabled: boolean;
+  menu_mode: 'pos' | 'crm';
+  menu: { categories: number; items: number } | null;
 }
 
 export function PosOutletsSettings() {
@@ -180,12 +182,21 @@ export function PosOutletsSettings() {
                       >
                         {o.enabled ? t('enabled') : t('disabled')}
                       </Badge>
+                      {o.menu_mode === 'crm' ? (
+                        <Badge className="border-border bg-muted text-muted-foreground text-[10px] tracking-wide uppercase">
+                          {t('crmBadge')}
+                        </Badge>
+                      ) : null}
                     </div>
                     <p className="text-muted-foreground mt-0.5 font-mono text-xs">
                       {o.outlet_id}
                     </p>
                     <p className="text-muted-foreground mt-0.5 truncate text-xs">
-                      {o.api_url}
+                      {o.menu_mode === 'crm'
+                        ? o.menu
+                          ? `${t('crmOutletUrl')} · ${t('menuSummary', o.menu)}`
+                          : `${t('crmOutletUrl')} · ${t('menuNone')}`
+                        : o.api_url}
                     </p>
                   </div>
                   <div className="flex gap-2 self-start sm:self-auto">
@@ -280,18 +291,32 @@ function OutletDialog({
   const [outletId, setOutletId] = useState(outlet?.outlet_id ?? '');
   const [name, setName] = useState(outlet?.name ?? '');
   const [apiUrl, setApiUrl] = useState(outlet?.api_url ?? 'https://');
+  const [crmMode, setCrmMode] = useState(outlet?.menu_mode === 'crm');
+  const [csv, setCsv] = useState('');
+  const [csvName, setCsvName] = useState('');
   const [secret, setSecret] = useState('');
   const [enabled, setEnabled] = useState(outlet?.enabled ?? true);
   const [saving, setSaving] = useState(false);
 
   async function handleSave() {
-    if (!outletId.trim() || !name.trim() || !/^https:\/\/\S+/i.test(apiUrl)) {
+    if (!outletId.trim() || !name.trim()) {
       toast.error(t('required'));
       return;
     }
-    if (!editing && !secret) {
-      toast.error(t('secretRequired'));
-      return;
+    if (crmMode) {
+      if (!csv && !(editing && outlet?.menu)) {
+        toast.error(t('menuRequired'));
+        return;
+      }
+    } else {
+      if (!/^https:\/\/\S+/i.test(apiUrl)) {
+        toast.error(t('required'));
+        return;
+      }
+      if (!editing && !secret) {
+        toast.error(t('secretRequired'));
+        return;
+      }
     }
     setSaving(true);
     try {
@@ -301,9 +326,16 @@ function OutletDialog({
         body: JSON.stringify({
           outlet_id: outletId.trim(),
           name: name.trim(),
-          api_url: apiUrl.trim(),
-          // Omitted when blank so an edit keeps the stored secret.
-          ...(secret ? { webhook_secret: secret } : {}),
+          menu_mode: crmMode ? 'crm' : 'pos',
+          ...(crmMode
+            ? csv
+              ? { menu_csv: csv }
+              : {}
+            : {
+                api_url: apiUrl.trim(),
+                // Omitted when blank so an edit keeps the stored secret.
+                ...(secret ? { webhook_secret: secret } : {}),
+              }),
           enabled,
         }),
       });
@@ -361,37 +393,85 @@ function OutletDialog({
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="pos-outlet-url" className="text-muted-foreground">
-              {t('apiUrlLabel')}
+            <Label htmlFor="pos-outlet-mode" className="text-muted-foreground">
+              {t('modeLabel')}
             </Label>
-            <Input
-              id="pos-outlet-url"
-              type="url"
-              value={apiUrl}
-              className="font-mono text-xs"
-              onChange={(e) => setApiUrl(e.target.value)}
-            />
-            <p className="text-muted-foreground text-xs">{t('apiUrlHint')}</p>
-          </div>
-          <div className="space-y-1.5">
-            <Label
-              htmlFor="pos-outlet-secret"
-              className="text-muted-foreground"
+            <select
+              id="pos-outlet-mode"
+              value={crmMode ? 'crm' : 'pos'}
+              onChange={(e) => setCrmMode(e.target.value === 'crm')}
+              className="border-input bg-background h-9 w-full rounded-md border px-3 text-sm"
             >
-              {t('secretLabel')}
-            </Label>
-            <Input
-              id="pos-outlet-secret"
-              type="password"
-              autoComplete="off"
-              value={secret}
-              className="font-mono text-xs"
-              onChange={(e) => setSecret(e.target.value)}
-            />
-            <p className="text-muted-foreground text-xs">
-              {editing ? t('secretKeepHint') : t('secretHint')}
-            </p>
+              <option value="pos">{t('modePos')}</option>
+              <option value="crm">{t('modeCrm')}</option>
+            </select>
           </div>
+          {crmMode ? (
+            <div className="space-y-1.5">
+              <Label htmlFor="pos-outlet-csv" className="text-muted-foreground">
+                {t('menuLabel')}
+              </Label>
+              <Input
+                id="pos-outlet-csv"
+                type="file"
+                accept=".csv,text/csv"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  setCsv(await file.text());
+                  setCsvName(file.name);
+                }}
+              />
+              <p className="text-muted-foreground text-xs">
+                {csvName
+                  ? t('menuLoaded', { file: csvName })
+                  : outlet?.menu
+                    ? t('menuSummary', outlet.menu)
+                    : t('menuHint')}
+              </p>
+              <p className="text-muted-foreground text-xs">{t('crmHint')}</p>
+            </div>
+          ) : (
+            <>
+              <div className="space-y-1.5">
+                <Label
+                  htmlFor="pos-outlet-url"
+                  className="text-muted-foreground"
+                >
+                  {t('apiUrlLabel')}
+                </Label>
+                <Input
+                  id="pos-outlet-url"
+                  type="url"
+                  value={apiUrl}
+                  className="font-mono text-xs"
+                  onChange={(e) => setApiUrl(e.target.value)}
+                />
+                <p className="text-muted-foreground text-xs">
+                  {t('apiUrlHint')}
+                </p>
+              </div>
+              <div className="space-y-1.5">
+                <Label
+                  htmlFor="pos-outlet-secret"
+                  className="text-muted-foreground"
+                >
+                  {t('secretLabel')}
+                </Label>
+                <Input
+                  id="pos-outlet-secret"
+                  type="password"
+                  autoComplete="off"
+                  value={secret}
+                  className="font-mono text-xs"
+                  onChange={(e) => setSecret(e.target.value)}
+                />
+                <p className="text-muted-foreground text-xs">
+                  {editing ? t('secretKeepHint') : t('secretHint')}
+                </p>
+              </div>
+            </>
+          )}
           <label className="flex cursor-pointer items-center gap-2.5">
             <Checkbox
               checked={enabled}

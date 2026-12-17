@@ -9,9 +9,12 @@ import {
   createPosCheckout,
   getPosMenu,
   quotePosOrder,
+  type PosMenu,
   type PosOutletConnection,
 } from '@/lib/pos/client';
 import { decrypt } from '@/lib/whatsapp/encryption';
+
+import { isStoredMenu, quoteFromMenu } from './crm-menu';
 
 import {
   ACTIVE_ORDER_STATUSES,
@@ -125,6 +128,29 @@ function buildDeps(
     return pending;
   };
 
+  // A CRM-mode outlet keeps its menu in the database and has no POS.
+  const crmMenus = new Map<string, Promise<PosMenu | null>>();
+  const crmMenu = (outletId: string) => {
+    let pending = crmMenus.get(outletId);
+    if (!pending) {
+      pending = (async () => {
+        const { data } = await db
+          .from('pos_outlets')
+          .select('menu_mode, crm_menu, enabled')
+          .eq('account_id', ids.accountId)
+          .eq('outlet_id', outletId)
+          .maybeSingle();
+        if (!data || !data.enabled || data.menu_mode !== 'crm') return null;
+        if (!isStoredMenu(data.crm_menu)) {
+          throw new Error('This shop has no menu yet');
+        }
+        return data.crm_menu as PosMenu;
+      })();
+      crmMenus.set(outletId, pending);
+    }
+    return pending;
+  };
+
   return {
     contact,
 
@@ -141,15 +167,25 @@ function buildDeps(
 
     pos(outletId: string): PosApi {
       return {
-        menu: async (orderType) =>
-          getPosMenu(await connection(outletId), orderType),
-        quote: async (request) =>
-          quotePosOrder(await connection(outletId), {
+        menu: async (orderType) => {
+          const local = await crmMenu(outletId);
+          if (local) return { ...local, order_type: orderType };
+          return getPosMenu(await connection(outletId), orderType);
+        },
+        quote: async (request) => {
+          const local = await crmMenu(outletId);
+          if (local) return quoteFromMenu(local, request);
+          return quotePosOrder(await connection(outletId), {
             ...request,
             phone: contact.phone,
-          }),
-        checkout: async (request) =>
-          createPosCheckout(await connection(outletId), request),
+          });
+        },
+        checkout: async (request) => {
+          // CRM menu: nothing to charge online, staff take payment on
+          // collection. The bot sees the marker and places the order.
+          if (await crmMenu(outletId)) return { crm_placed: true };
+          return createPosCheckout(await connection(outletId), request);
+        },
       };
     },
 

@@ -1,6 +1,12 @@
 import { NextResponse } from 'next/server';
 
 import { requireRole, toErrorResponse } from '@/lib/auth/account';
+import {
+  isStoredMenu,
+  MenuImportError,
+  menuSummary,
+  parseMenuCsv,
+} from '@/lib/orders/crm-menu';
 import { encrypt } from '@/lib/whatsapp/encryption';
 
 /**
@@ -14,7 +20,8 @@ import { encrypt } from '@/lib/whatsapp/encryption';
  * not be read back. To rotate it, POST the same outlet with a new one.
  */
 
-const FIELDS = 'id, outlet_id, name, api_url, enabled, created_at, updated_at';
+const FIELDS =
+  'id, outlet_id, name, api_url, enabled, menu_mode, created_at, updated_at';
 
 function cleanApiUrl(value: unknown): string | null {
   if (typeof value !== 'string') return null;
@@ -38,7 +45,24 @@ export async function GET() {
       .eq('account_id', accountId)
       .order('created_at');
     if (error) throw error;
-    return NextResponse.json({ outlets: data ?? [] });
+    // Menu size for CRM-mode outlets (the menu itself is not sent).
+    const { data: menus } = await supabase
+      .from('pos_outlets')
+      .select('outlet_id, crm_menu')
+      .eq('account_id', accountId)
+      .eq('menu_mode', 'crm');
+    const sizes = new Map<string, { categories: number; items: number }>();
+    for (const m of menus ?? []) {
+      if (isStoredMenu(m.crm_menu)) {
+        sizes.set(m.outlet_id as string, menuSummary(m.crm_menu));
+      }
+    }
+    return NextResponse.json({
+      outlets: (data ?? []).map((o) => ({
+        ...o,
+        menu: sizes.get(o.outlet_id as string) ?? null,
+      })),
+    });
   } catch (err) {
     return toErrorResponse(err);
   }
@@ -59,6 +83,20 @@ export async function POST(request: Request) {
     const secret =
       typeof body?.webhook_secret === 'string' ? body.webhook_secret : '';
     const enabled = body?.enabled === false ? false : true;
+    const crmMode = body?.menu_mode === 'crm';
+    const csv = typeof body?.menu_csv === 'string' ? body.menu_csv : '';
+
+    let crmMenu = null;
+    if (csv.trim()) {
+      try {
+        crmMenu = parseMenuCsv(csv);
+      } catch (err) {
+        if (err instanceof MenuImportError) {
+          return NextResponse.json({ error: err.message }, { status: 400 });
+        }
+        throw err;
+      }
+    }
 
     if (!outletId || !name) {
       return NextResponse.json(
@@ -66,7 +104,7 @@ export async function POST(request: Request) {
         { status: 400 }
       );
     }
-    if (!apiUrl) {
+    if (!crmMode && !apiUrl) {
       return NextResponse.json(
         { error: 'api_url must be a valid https URL' },
         { status: 400 }
@@ -84,9 +122,12 @@ export async function POST(request: Request) {
     if (existing) {
       const update: Record<string, unknown> = {
         name,
-        api_url: apiUrl,
+        api_url: crmMode ? null : apiUrl,
         enabled,
+        menu_mode: crmMode ? 'crm' : 'pos',
       };
+      // Omit the CSV to keep the stored menu.
+      if (crmMenu) update.crm_menu = crmMenu;
       // Omit the secret to keep the stored one.
       if (secret) update.webhook_secret_encrypted = encrypt(secret);
       const { data, error } = await supabase
@@ -100,7 +141,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ outlet: data });
     }
 
-    if (!secret) {
+    if (!crmMode && !secret) {
       return NextResponse.json(
         { error: 'webhook_secret is required for a new outlet' },
         { status: 400 }
@@ -112,9 +153,11 @@ export async function POST(request: Request) {
         account_id: accountId,
         outlet_id: outletId,
         name,
-        api_url: apiUrl,
-        webhook_secret_encrypted: encrypt(secret),
+        api_url: crmMode ? null : apiUrl,
+        webhook_secret_encrypted: crmMode ? null : encrypt(secret),
         enabled,
+        menu_mode: crmMode ? 'crm' : 'pos',
+        crm_menu: crmMenu,
       })
       .select(FIELDS)
       .single();

@@ -51,7 +51,10 @@ export async function POST(request: Request) {
     console.error('[pos] outlet lookup failed:', outletError.message);
     return NextResponse.json({ error: 'Server error' }, { status: 500 });
   }
-  if (!outlet || !outlet.enabled) return INVALID();
+  // A CRM-menu outlet has no secret and never receives POS events.
+  if (!outlet || !outlet.enabled || !outlet.webhook_secret_encrypted) {
+    return INVALID();
+  }
 
   let secret: string;
   try {

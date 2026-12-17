@@ -1034,6 +1034,8 @@ async function createPayment(
     throw err;
   }
 
+  if (checkout.crm_placed === true) return placeOrder(deps, order);
+
   const link = extractPaymentLink(checkout);
   if (!link) throw new Error('The POS did not return a payment link');
 
@@ -1049,6 +1051,25 @@ async function createPayment(
   });
   await deps.sendText(
     `Pay securely here: ${link.url}\n\nThe link is valid for 15 minutes. We will message you as soon as your payment is confirmed.`
+  );
+  return o;
+}
+
+/** CRM-menu outlet: no online payment, the customer pays on collection. */
+async function placeOrder(
+  deps: BotDeps,
+  order: OrderState
+): Promise<OrderState> {
+  const now = (deps.now ?? (() => new Date()))();
+  const o = await update(deps, order, {
+    status: 'placed',
+    confirmed_at: now.toISOString(),
+    pos_error: null,
+  });
+  const total =
+    o.total !== null ? ` Total: ${money(o.total, o.currency)}.` : '';
+  await deps.sendText(
+    `Thank you, your order is placed!${total} Please pay when you ${o.order_type === 'delivery' ? 'receive it' : 'collect it'}. We will message you when it is ready.`
   );
   return o;
 }

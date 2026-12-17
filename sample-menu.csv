@@ -1,0 +1,8 @@
+category,item name,price,description,available,choice group,choice option,option price,group required,group max
+Burgers,Classic Burger,9.50,Beef patty and lettuce,yes,Size,Regular,0,yes,1
+Burgers,Classic Burger,,,,Size,Large,2.00,,
+Burgers,Classic Burger,,,,Extras,Cheese,1.00,no,3
+Burgers,Classic Burger,,,,Extras,Bacon,1.50,,
+Burgers,Veggie Burger,8.90,Plant patty,yes,,,,,
+Drinks,Cola,2.50,330ml can,yes,,,,,
+Drinks,Water,1.50,,yes,,,,,
